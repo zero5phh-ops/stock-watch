@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>股票哨兵</title>
+<meta name="claude:search" content="股票哨兵是一個盯股票的小工具：列出正在盯的股票、每支的消息分數、走勢圖，和內部人買進、動能、放空餘額三個訊號。在 Mac 上裝成 app 後，它讀這台電腦上哨兵存的資料，可以按一次重新抓新聞，選單列也會有圖示。清單加分類頁籤的版面，有淺色和深色。也可以叫看盤提醒、stock watch、watchlist。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Noto+Sans+TC:wght@400;500;700&amp;family=Noto+Serif+TC:wght@700&amp;display=swap" rel="stylesheet">
+<script type="application/json" id="claude-artifacts-manifest">{"permissions": ["full-access", "menu-bar"]}</script>
+<style>
+/* 版面：一個直欄的看盤單。上面固定一條（名字、上次看、按鈕），中間捲動的股票清單，下面一行說明。 */
+:root {
+  --paper: #f3f4f8;
+  --card: #ffffff;
+  --ink: #171a2b;
+  --muted: #62688a;
+  --line: #dde0ec;
+  --accent: #3a4bd6;
+  --good: #0f8a5a;
+  --bad: #cc3838;
+  --warn: #a96400;
+  --display: "Noto Serif TC", "Songti TC", serif;
+  --body: "Noto Sans TC", "PingFang TC", system-ui, sans-serif;
+  --num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --paper: #11131e; --card: #1a1d2c; --ink: #eceef8; --muted: #989ebb; --line: #2a2e44;
+    --accent: #8f9dff; --good: #3ecf8e; --bad: #ff6f6f; --warn: #f0a63a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #11131e; --card: #1a1d2c; --ink: #eceef8; --muted: #989ebb; --line: #2a2e44;
+  --accent: #8f9dff; --good: #3ecf8e; --bad: #ff6f6f; --warn: #f0a63a;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--paper); color: var(--ink);
+  font: 14px/1.5 var(--body);
+  display: flex; flex-direction: column;
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.num { font-family: var(--num); font-variant-numeric: tabular-nums; }
+
+.top {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 16px 12px; border-bottom: 1px solid var(--line); background: var(--card);
+  app-region: drag;
+}
+.top h1 { font: 700 20px/1.2 var(--display); margin: 0; text-wrap: balance; }
+.top .when { color: var(--muted); font-size: 12px; }
+.top .grow { flex: 1 1 160px; min-width: 0; }
+.btn {
+  app-region: no-drag;
+  border: 1px solid var(--line); background: var(--card); border-radius: 8px;
+  padding: 7px 14px; cursor: pointer; font-weight: 500; white-space: nowrap;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+:root[data-theme="dark"] .btn.primary { color: #11131e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .btn.primary { color: #11131e; } }
+.btn:disabled { opacity: .55; cursor: default; }
+
+main { flex: 1 1 auto; overflow-y: auto; padding: 14px 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+.wrap { width: 100%; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+.notes { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.notes .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--warn); }
+.notes .dot.ok { background: var(--good); }
+.banner { border: 1px solid var(--bad); color: var(--bad); border-radius: 8px; padding: 8px 12px; font-size: 13px; overflow-wrap: anywhere; }
+
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab {
+  border: 1px solid var(--line); background: transparent; border-radius: 999px;
+  padding: 4px 12px; cursor: pointer; font-size: 13px; color: var(--muted);
+}
+.tab[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.tab .n { font-family: var(--num); margin-left: 4px; }
+.count { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .04em; }
+
+.list { display: flex; flex-direction: column; gap: 8px; }
+.stock { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.stock.lit { border-left: 3px solid var(--warn); }
+.stock.up { border-left: 3px solid var(--good); }
+.stock.down { border-left: 3px solid var(--bad); }
+.row {
+  width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+  background: transparent; border: 0; padding: 10px 12px; cursor: pointer;
+}
+.who { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sym { font-weight: 700; font-size: 15px; }
+.sym .name { font-weight: 400; font-size: 13px; color: var(--muted); margin-left: 6px; }
+.sub { font-size: 12px; color: var(--muted); }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip { font-size: 11px; font-weight: 500; border-radius: 999px; padding: 0 7px; line-height: 18px; white-space: nowrap; }
+.chip.good { color: var(--good); background: color-mix(in srgb, var(--good) 15%, transparent); }
+.chip.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 17%, transparent); }
+.spark { flex: 0 0 auto; width: 72px; height: 28px; }
+.px { flex: 0 0 auto; text-align: right; min-width: 58px; font-size: 13px; }
+.px .c { font-size: 12px; }
+.up-t { color: var(--good); } .down-t { color: var(--bad); }
+.score {
+  flex: 0 0 auto; min-width: 44px; text-align: center; border-radius: 8px; padding: 5px 6px;
+  font: 600 15px/1.2 var(--num); font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--muted) 14%, transparent); color: var(--muted);
+}
+.score.pos { background: color-mix(in srgb, var(--good) 16%, transparent); color: var(--good); }
+.score.neg { background: color-mix(in srgb, var(--bad) 15%, transparent); color: var(--bad); }
+.score.small { min-width: 34px; font-size: 13px; padding: 3px 4px; }
+.chev { flex: 0 0 auto; color: var(--muted); transition: transform .15s; }
+.row[aria-expanded="true"] .chev { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
+@media (max-width: 420px) { .spark { display: none; } }
+
+.detail { border-top: 1px solid var(--line); display: flex; flex-direction: column; }
+.block { padding: 12px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
+.block:last-child { border-bottom: 0; }
+.block h3 { margin: 0; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: .04em; }
+.chart-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+.chart-head .grow { flex: 1 1 auto; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; }
+.seg button { border: 0; background: transparent; padding: 2px 10px; cursor: pointer; font-size: 12px; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+:root[data-theme="dark"] .seg button[aria-pressed="true"] { color: #11131e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .seg button[aria-pressed="true"] { color: #11131e; } }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; }
+.chart text { font: 11px var(--num); fill: var(--muted); }
+.tip {
+  position: absolute; top: 0; pointer-events: none; display: none; white-space: nowrap;
+  background: var(--ink); color: var(--paper); font: 12px var(--num); padding: 2px 7px; border-radius: 6px;
+}
+.hint { font-size: 12px; color: var(--muted); }
+.sig { display: grid; grid-template-columns: 14px 1fr; gap: 2px 8px; align-items: start; }
+.sig .mark { width: 9px; height: 9px; border-radius: 50%; margin-top: 6px; background: var(--line); }
+.sig .mark.good { background: var(--good); } .sig .mark.warn { background: var(--warn); }
+.sig .t { font-weight: 500; }
+.sig .x { grid-column: 2; font-size: 13px; overflow-wrap: anywhere; }
+.sig .m { grid-column: 2; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.news { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; color: inherit; text-decoration: none; border-radius: 6px; }
+a.news:hover .why { text-decoration: underline; }
+.news .txt { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.news .why { font-size: 13px; overflow-wrap: anywhere; }
+.news .ttl { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.news .go { color: var(--muted); font-size: 12px; }
+
+details.log { font-size: 13px; }
+details.log summary { cursor: pointer; color: var(--muted); font-weight: 500; }
+details.log li { margin: 6px 0; overflow-wrap: anywhere; white-space: pre-line; }
+details.log .at { color: var(--muted); font-size: 12px; }
+
+.panel {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px;
+  display: flex; flex-direction: column; gap: 10px; max-width: 62ch;
+}
+.panel h2 { font: 700 18px/1.3 var(--display); margin: 0; text-wrap: balance; }
+.panel p { margin: 0; }
+.panel ul { margin: 0; padding-left: 1.2em; color: var(--muted); }
+.panel .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+footer { border-top: 1px solid var(--line); background: var(--card); padding: 8px 16px; font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="grow">
+    <h1>股票哨兵</h1>
+    <div class="when" id="when">正在接上這台電腦…</div>
+  </div>
+  <button class="btn primary" id="run" type="button" hidden>現在看一次</button>
+</header>
+<main><div class="wrap" id="app">
+  <section class="panel" id="intro">
+    <h2>盯股票的消息，有動靜就提醒你</h2>
+    <p>這一頁讀的是你 Mac 上哨兵存的資料：清單、每則消息的分數、走勢和訊號。資料留在那台 Mac，不會放到這一頁上。</p>
+    <ul>
+      <li>每支股票的消息分數，有動靜的排前面</li>
+      <li>走勢圖，和內部人買進、動能、放空餘額三個訊號</li>
+      <li>按一次重新抓新聞；選單列有圖示</li>
+    </ul>
+    <p class="hint" id="intro-state">正在確認這裡能不能讀到那台 Mac…</p>
+    <div class="acts" id="intro-acts"></div>
+  </section>
+</div></main>
+<footer>分數 = 每則消息的好壞 × 重要度，加起來。只是提醒你去看，不是買賣建議。改清單、通知和背景自動盯，在桌面的「股票哨兵」app 裡設定。</footer>
+
+<script type="module">
+// ---------- 小工具 ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+function el(tag, props = {}, ...kids) {
+  const n = tag === "svg" || props.svg ? document.createElementNS("http://www.w3.org/2000/svg", tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "svg" || v == null || v === false) continue;
+    if (k === "text") n.textContent = v;
+    else if (k === "class") n.setAttribute("class", v);
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null && kid !== false) n.append(kid);
+  return n;
+}
+const sv = (tag, props = {}, ...kids) => el(tag, { ...props, svg: true }, ...kids);
+const remember = {
+  get(k) { try { return localStorage.getItem("sentinel." + k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem("sentinel." + k, v); } catch { /* 沒有也沒關係 */ } },
+};
+const fmtScore = (n) => (n > 0 ? "+" : "") + n;
+const fmtPct = (n) => (n >= 0 ? "+" : "") + n.toFixed(1) + "%";
+const md = (iso) => { const p = (iso || "").slice(0, 10).split("-"); return p.length === 3 ? `${+p[1]}/${+p[2]}` : (iso || ""); };
+function ago(iso) {
+  const t = new Date(iso); if (isNaN(t)) return iso || "";
+  const m = Math.round((Date.now() - t.getTime()) / 60000);
+  if (m < 1) return "剛剛";
+  if (m < 60) return `${m} 分鐘前`;
+  if (m < 24 * 60) return `${Math.floor(m / 60)} 小時前`;
+  return `${t.getMonth() + 1}/${t.getDate()} ${String(t.getHours()).padStart(2, "0")}:${String(t.getMinutes()).padStart(2, "0")}`;
+}
+
+// ---------- 狀態 ----------
+const state = {
+  desktop: null, status: null, raw: "", error: null,
+  filter: remember.get("filter") || "active",
+  expanded: new Set(), range: {}, running: false, runLine: "", tray: false,
+};
+const FILTERS = [
+  ["active", "有動靜", (s) => isActive(s)],
+  ["us", "美股", (s) => s.market === "US"],
+  ["my", "馬股", (s) => s.market === "MY"],
+  ["all", "全部", () => true],
+];
+const flags = (s) => (s.signals || []).filter((g) => g.level === "good" || g.level === "warn");
+const hasNews = (s) => s.score !== 0 || s.n_big > 0;
+const isActive = (s) => hasNews(s) || flags(s).length > 0;
+const activity = (s) => Math.abs(s.score) * 1000 + s.n_big * 10 + flags(s).length;
+const byActivity = (list) => list.map((s, i) => [s, i]).sort((a, b) => activity(b[0]) - activity(a[0]) || a[1] - b[1]).map((x) => x[0]);
+const TAG = { "insider|good": "內部人買進", "momentum|good": "動能強", "momentum|warn": "動能弱", "short|warn": "放空警示" };
+const ticker = (s) => s.ticker || (s.code || "").split(".").pop();
+const number = (s) => (s.code || "").split(".").pop();
+/** 最有動靜的幾支：先放有消息的，不夠再補有訊號亮燈的 */
+function topStocks(n) {
+  const all = state.status?.stocks || [];
+  return [...byActivity(all.filter(hasNews)), ...byActivity(all.filter((s) => !hasNews(s) && flags(s).length))].slice(0, n);
+}
+
+// ---------- 叫 Mac 上的哨兵程式 ----------
+// 哨兵的程式和資料都在 ~/Library/Application Support/StockWatch。這一頁只是叫它、讀它的回答。
+const SH = [
+  'export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"',
+  "export PYTHONIOENCODING=utf-8",
+  'cd "$HOME/Library/Application Support/StockWatch" 2>/dev/null || exit 97',
+  "{ [ -x .venv/bin/python ] && [ -f watch.py ]; } || exit 98",
+  "exec .venv/bin/python watch.py",
+].join("; ");
+function runWatch(args, onOutput) {
+  return new Promise((resolve, reject) => {
+    let out = "", err = "", done = false, timer = null;
+    const finish = (code) => { if (done) return; done = true; clearTimeout(timer); resolve({ code, out, err }); };
+    let p;
+    try { p = state.desktop.childProcess.spawn("/bin/sh", ["-c", SH + (args ? " " + args : "")]); }
+    catch (e) { reject(e); return; }
+    p.stdout.on("data", (c) => { out += c; if (onOutput) onOutput(out); });
+    p.stderr.on("data", (c) => { err += c; });
+    p.on("error", (e) => { if (!done) { done = true; clearTimeout(timer); reject(e); } });
+    p.on("close", (code) => finish(code));
+    p.on("exit", (code) => { timer = setTimeout(() => finish(code), 1500); });
+  });
+}
+const lastLine = (text) => (text || "").trim().split("\n").pop() || "";
+function explain(e) {
+  const m = String(e?.message || e);
+  if (m === "NOT_INSTALLED") return "這台 Mac 上找不到哨兵的程式。先打開桌面的「股票哨兵」app 一次，它會把程式裝好。";
+  if (m.startsWith("EPERM")) return "還沒拿到讀這台 Mac 的同意。按下面的按鈕重新同意。";
+  return "讀不到哨兵的資料：" + m.slice(0, 240);
+}
+async function loadStatus() {
+  try {
+    const r = await runWatch("--status");
+    if (r.code === 97 || r.code === 98) throw new Error("NOT_INSTALLED");
+    const i = r.out.indexOf("{");
+    if (r.code !== 0 || i < 0) throw new Error(lastLine(r.err) || lastLine(r.out) || `程式結束碼 ${r.code}`);
+    const st = JSON.parse(r.out.slice(i));
+    state.error = null;
+    if (r.out !== state.raw) { state.raw = r.out; state.status = st; render(); } else renderTop();
+  } catch (e) {
+    state.error = explain(e);
+    render();
+  }
+  updateTray();
+}
+async function runNow() {
+  if (state.running || !state.desktop?.childProcess) return;
+  state.running = true; state.runLine = "正在看…"; renderTop(); updateTray();
+  try {
+    const r = await runWatch("", (out) => { state.runLine = lastLine(out).replace(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d /, "").slice(0, 60); renderTop(); });
+    if (r.code === 97 || r.code === 98) throw new Error("NOT_INSTALLED");
+    if (r.code !== 0) state.error = "這一輪沒跑完：" + (lastLine(r.out) || lastLine(r.err)).slice(0, 240);
+  } catch (e) {
+    state.error = explain(e);
+  }
+  state.running = false; state.runLine = "";
+  await loadStatus();
+  render();
+}
+
+// ---------- 畫面 ----------
+function renderTop() {
+  const when = $("#when"), run = $("#run");
+  const st = state.status;
+  if (!state.desktop?.fs) { run.hidden = true; return; }
+  run.hidden = !st && !state.error;
+  run.disabled = state.running;
+  run.textContent = state.running ? "正在看…" : "現在看一次";
+  if (state.running) when.textContent = state.runLine || "正在看…";
+  else if (!st) when.textContent = state.error ? "讀不到資料" : "正在讀資料…";
+  else if (!st.last_run) when.textContent = "還沒看過。按「現在看一次」。";
+  else {
+    const r = st.last_run;
+    when.textContent = `上次看：${ago(r.at)} · 新消息 ${r.n_new} 則 · 通知 ${r.n_alerts} 則`;
+  }
+}
+function sparkline(s) {
+  const bars = (s.history || []).slice(-30);
+  if (bars.length < 2) return null;
+  const w = 72, h = 28, lo = Math.min(...bars.map((b) => b.c)), hi = Math.max(...bars.map((b) => b.c));
+  const x = (i) => 1 + (i * (w - 2)) / (bars.length - 1);
+  const y = (c) => (hi === lo ? h / 2 : 2 + (1 - (c - lo) / (hi - lo)) * (h - 4));
+  const up = bars[bars.length - 1].c >= bars[0].c;
+  return sv("svg", { class: "spark", viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true" },
+    sv("polyline", { points: bars.map((b, i) => `${x(i).toFixed(1)},${y(b.c).toFixed(1)}`).join(" "),
+      fill: "none", stroke: up ? "var(--good)" : "var(--bad)", "stroke-width": "1.5", "stroke-linejoin": "round" }));
+}
+function scoreBadge(v, small) {
+  return el("span", { class: "score" + (small ? " small" : "") + (v > 0 ? " pos" : v < 0 ? " neg" : ""), text: fmtScore(v) });
+}
+const RANGES = [["m1", "1 月", 22], ["m3", "3 月", 66], ["y1", "1 年", 260]];
+function chartBlock(s) {
+  const all = s.history || [];
+  const block = el("div", { class: "block" });
+  if (all.length < 2) {
+    block.append(el("div", { class: "hint", text: s.market === "US"
+      ? "還沒有走勢資料，按一次「現在看一次」就會抓。"
+      : "這支沒有股價資料。馬股要 moomoo 帳戶有馬股報價權限才有走勢圖。" }));
+    return block;
+  }
+  const key = state.range[s.code] || "m3";
+  const n = RANGES.find((r) => r[0] === key)[2];
+  const bars = all.slice(-n);
+  const first = bars[0].c, last = bars[bars.length - 1].c, chg = ((last - first) / first) * 100;
+  const up = chg >= 0, color = up ? "var(--good)" : "var(--bad)";
+  block.append(el("div", { class: "chart-head" },
+    el("span", { class: "num " + (up ? "up-t" : "down-t"), text: "這段期間 " + fmtPct(chg) }),
+    el("span", { class: "hint grow", text: `${md(bars[bars.length - 1].d)} 收盤價，不是即時價` }),
+    el("span", { class: "seg", role: "group", "aria-label": "期間" }, RANGES.map(([k, label]) =>
+      el("button", { type: "button", "aria-pressed": String(k === key), text: label,
+        onclick: () => { state.range[s.code] = k; render(); } })))));
+  const holder = el("div", { class: "chart" });
+  block.append(holder);
+  const draw = () => {
+    holder.replaceChildren();
+    const W = Math.max(260, holder.clientWidth || 400), H = 150, L = 6, R = 58, T = 10, B = 20;
+    const lo = Math.min(...bars.map((b) => b.c)), hi = Math.max(...bars.map((b) => b.c));
+    const x = (i) => L + (i * (W - L - R)) / (bars.length - 1);
+    const y = (c) => (hi === lo ? (T + H - B) / 2 : T + (1 - (c - lo) / (hi - lo)) * (H - T - B));
+    const pts = bars.map((b, i) => `${x(i).toFixed(1)},${y(b.c).toFixed(1)}`);
+    const svg = sv("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img",
+      "aria-label": `${ticker(s)} 收盤價走勢，${md(bars[0].d)} 到 ${md(bars[bars.length - 1].d)}` });
+    for (const v of hi === lo ? [hi] : [hi, (hi + lo) / 2, lo]) {
+      svg.append(sv("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--line)", "stroke-width": 1 }),
+        sv("text", { x: W - R + 6, y: y(v) + 4, text: v.toFixed(2) }));
+    }
+    svg.append(
+      sv("polygon", { points: `${L},${H - B} ${pts.join(" ")} ${x(bars.length - 1)},${H - B}`, fill: color, opacity: ".1" }),
+      sv("polyline", { points: pts.join(" "), fill: "none", stroke: color, "stroke-width": "1.8", "stroke-linejoin": "round" }),
+      sv("circle", { cx: x(bars.length - 1), cy: y(last), r: 3.2, fill: color }),
+      sv("text", { x: L, y: H - 5, text: md(bars[0].d) }),
+      sv("text", { x: W - R, y: H - 5, "text-anchor": "end", text: md(bars[bars.length - 1].d) }));
+    const guide = sv("line", { y1: T, y2: H - B, stroke: "var(--muted)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" });
+    const dot = sv("circle", { r: 3.5, fill: "var(--card)", stroke: color, "stroke-width": 2, visibility: "hidden" });
+    svg.append(guide, dot);
+    const tip = el("div", { class: "tip" });
+    const move = (ev) => {
+      const box = svg.getBoundingClientRect();
+      const px = ((ev.clientX - box.left) / box.width) * W;
+      const i = Math.max(0, Math.min(bars.length - 1, Math.round(((px - L) / (W - L - R)) * (bars.length - 1))));
+      guide.setAttribute("x1", x(i)); guide.setAttribute("x2", x(i)); guide.setAttribute("visibility", "visible");
+      dot.setAttribute("cx", x(i)); dot.setAttribute("cy", y(bars[i].c)); dot.setAttribute("visibility", "visible");
+      tip.textContent = `${md(bars[i].d)}　${bars[i].c.toFixed(2)}`;
+      tip.style.display = "block";
+      const left = (x(i) / W) * box.width;
+      tip.style.left = Math.max(0, Math.min(box.width - tip.offsetWidth, left - tip.offsetWidth / 2)) + "px";
+    };
+    svg.addEventListener("pointermove", move);
+    svg.addEventListener("pointerleave", () => { tip.style.display = "none"; guide.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+    holder.append(svg, tip);
+    // 每天的消息分數，跟上面同一條時間軸
+    const idx = new Map(bars.map((b, i) => [b.d, i]));
+    const days = (s.day_scores || []).filter((d) => idx.has(d.d) && d.s !== 0);
+    if (days.length) {
+      const h2 = 34, mid = h2 / 2, top = Math.max(...days.map((d) => Math.abs(d.s)));
+      const s2 = sv("svg", { viewBox: `0 0 ${W} ${h2}`, height: h2, role: "img", "aria-label": "每天的消息分數" },
+        sv("line", { x1: L, x2: W - R, y1: mid, y2: mid, stroke: "var(--line)", "stroke-width": 1 }),
+        sv("text", { x: W - R + 6, y: mid + 4, text: "消息分數" }));
+      for (const d of days) {
+        const len = (Math.abs(d.s) / top) * (mid - 2);
+        s2.append(sv("rect", { x: x(idx.get(d.d)) - 2.5, width: 5, y: d.s > 0 ? mid - len : mid, height: len, rx: 1,
+          fill: d.s > 0 ? "var(--good)" : "var(--bad)" }, sv("title", { text: `${md(d.d)} 消息分數 ${fmtScore(d.s)}` })));
+      }
+      holder.append(s2);
+    }
+  };
+  block._draw = draw;
+  return block;
+}
+function signalsBlock(s) {
+  const sigs = s.signals || [];
+  if (!sigs.length) return null;
+  const block = el("div", { class: "block", id: "signals-" + s.code }, el("h3", { text: "其他訊號" }));
+  for (const g of sigs) {
+    const meta = [g.as_of ? `資料到 ${md(g.as_of)}` : null, g.source].filter(Boolean).join(" · ");
+    block.append(el("div", { class: "sig", title: g.detail || null },
+      el("span", { class: "mark " + (g.level === "good" || g.level === "warn" ? g.level : "") }),
+      el("span", { class: "t", text: g.title }),
+      el("span", { class: "x", text: g.text || "" }),
+      meta ? el("span", { class: "m", text: meta }) : null));
+  }
+  block.append(el("div", { class: "hint", text: "這三項是研究裡「幾百檔平均起來機率稍微偏一邊」的訊號，不是這一支會漲會跌的預告。亮燈的門檻是哨兵自己定的。" }));
+  return block;
+}
+function newsBlock(s) {
+  const items = s.items || [];
+  if (!items.length) return null;
+  const block = el("div", { class: "block" }, el("h3", { text: "近 24 小時的消息" }));
+  for (const it of items) {
+    const safe = typeof it.link === "string" && it.link.startsWith("https://");
+    block.append(el(safe ? "a" : "div", { class: "news", href: safe ? it.link : null, target: safe ? "_blank" : null, rel: safe ? "noopener" : null },
+      scoreBadge(it.impact, true),
+      el("span", { class: "txt" },
+        el("span", { class: "why" }, it.reason || "", it.importance >= 2 ? el("span", { class: "chip warn", style: "margin-left:6px", text: it.importance >= 3 ? "很重要" : "重要" }) : null),
+        el("span", { class: "ttl", text: it.title || "" })),
+      safe ? el("span", { class: "go", text: "↗", "aria-hidden": "true" }) : null));
+  }
+  return block;
+}
+function stockCard(s) {
+  const open = state.expanded.has(s.code);
+  const fl = flags(s);
+  const name = ticker(s) === number(s) ? s.name : `${s.name} · ${number(s)}`;
+  const sub = s.n === 0 ? "近 24 小時沒有相關消息" : `近 24 小時 ${s.n} 則` + (s.n_big > 0 ? ` · 重要 ${s.n_big} 則` : "");
+  const edge = s.score > 0 ? " up" : s.score < 0 ? " down" : fl.length ? " lit" : "";
+  const card = el("article", { class: "stock" + edge, id: "s-" + s.code });
+  card.append(el("button", { class: "row", type: "button", "aria-expanded": String(open),
+    onclick: () => { open ? state.expanded.delete(s.code) : state.expanded.add(s.code); render(); } },
+    el("span", { class: "who" },
+      el("span", { class: "sym" }, ticker(s), s.name && s.name !== ticker(s) ? el("span", { class: "name", text: name }) : null),
+      el("span", { class: "sub", text: sub }),
+      fl.length ? el("span", { class: "chips" }, fl.map((g) => el("span", { class: "chip " + g.level, text: TAG[`${g.key}|${g.level}`] || g.title }))) : null),
+    sparkline(s),
+    s.price != null && s.change_pct != null ? el("span", { class: "px num", title: s.price_date ? `${s.price_date} 收盤價，不是即時價` : "moomoo 即時價" },
+      el("div", { text: s.price.toFixed(2) }),
+      el("div", { class: "c " + (s.change_pct >= 0 ? "up-t" : "down-t"), text: fmtPct(s.change_pct) })) : null,
+    scoreBadge(s.score),
+    el("span", { class: "chev", text: "›", "aria-hidden": "true" })));
+  if (open) {
+    const chart = chartBlock(s);
+    card.append(el("div", { class: "detail" }, chart, signalsBlock(s), newsBlock(s)));
+    card._draw = chart._draw;
+  }
+  return card;
+}
+function render() {
+  renderTop();
+  const app = $("#app");
+  const d = state.desktop;
+  if (!d?.fs) return;                       // 不在 app 裡：留著開頭那塊說明
+  const kids = [];
+  if (state.error) kids.push(el("div", { class: "banner", role: "alert", text: state.error }));
+  const st = state.status;
+  if (!st) {
+    if (!state.error) kids.push(el("div", { class: "hint", text: "正在讀這台 Mac 上的資料…" }));
+    app.replaceChildren(...kids);
+    return;
+  }
+  if (st.last_run?.error) kids.push(el("div", { class: "banner", text: "上次沒跑完：" + st.last_run.error }));
+  kids.push(el("div", { class: "notes" },
+    el("div", {}, el("span", { class: "dot" + (st.opend_open ? " ok" : "") }), st.opend_open ? "moomoo OpenD 開著，持股從 moomoo 讀" : "moomoo OpenD 沒開，先盯自訂清單"),
+    el("div", {}, el("span", { class: "dot" + (st.telegram ? " ok" : "") }), st.telegram ? "通知送到 Telegram" : "通知先送 Mac 右上角（Telegram 還沒設）")));
+  const all = st.stocks || [];
+  const both = all.some((s) => s.market === "US") && all.some((s) => s.market === "MY");
+  const tabs = all.length > 8 ? FILTERS.filter(([k]) => both || k === "active" || k === "all") : [];
+  if (!tabs.some(([k]) => k === state.filter)) state.filter = tabs.length ? "active" : "all";
+  const pick = FILTERS.find(([k]) => k === state.filter)[2];
+  const shown = byActivity(tabs.length ? all.filter(pick) : all);
+  kids.push(el("div", { class: "count", text: all.length ? `正在盯 ${all.length} 支` : "正在盯" }));
+  if (tabs.length) kids.push(el("div", { class: "tabs", role: "group", "aria-label": "分類" }, tabs.map(([k, label, test]) =>
+    el("button", { class: "tab", type: "button", "aria-pressed": String(k === state.filter),
+      onclick: () => { state.filter = k; remember.set("filter", k); render(); } },
+      label, el("span", { class: "n", text: String(all.filter(test).length) })))));
+  if (!all.length) kids.push(el("div", { class: "hint", text: "清單是空的。到桌面的「股票哨兵」app 的設定加股票，或打開 moomoo OpenD。" }));
+  else if (!shown.length) kids.push(el("div", { class: "hint", text: state.filter === "active" ? "現在沒有哪一支有動靜。點「全部」看整份清單。" : "這一類沒有股票。" }));
+  const cards = shown.map(stockCard);
+  kids.push(el("div", { class: "list" }, cards));
+  const alerts = st.alerts || [];
+  if (alerts.length) kids.push(el("details", { class: "log" },
+    el("summary", { text: `通知紀錄（${alerts.length}）` }),
+    el("ul", {}, alerts.map((a) => el("li", {}, el("span", { class: "at", text: ago(a.at) + "　" }), a.text)))));
+  const main = $("main"), y = main.scrollTop;
+  app.replaceChildren(...kids);
+  for (const c of cards) c._draw?.();
+  main.scrollTop = y;
+}
+function openStock(code) {
+  state.filter = "all"; state.expanded = new Set([code]);
+  render();
+  document.getElementById("s-" + code)?.scrollIntoView({ block: "start" });
+}
+let resizeTimer = null;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (state.status) render(); }, 150); });
+
+// ---------- 選單列圖示和 app 圖示 ----------
+function appIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 256;
+  const g = c.getContext("2d");
+  g.fillStyle = "#171a2b"; g.beginPath(); g.roundRect(8, 8, 240, 240, 54); g.fill();
+  g.strokeStyle = "#3ecf8e"; g.lineWidth = 16; g.lineJoin = "round"; g.lineCap = "round";
+  g.beginPath(); g.moveTo(52, 178); g.lineTo(100, 132); g.lineTo(136, 156); g.lineTo(196, 88); g.stroke();
+  g.fillStyle = "#ff6f6f"; g.beginPath(); g.arc(198, 72, 20, 0, Math.PI * 2); g.fill();
+  return c.toDataURL("image/png");
+}
+function trayIcon() {
+  const c = document.createElement("canvas"); c.width = c.height = 36;
+  const g = c.getContext("2d");
+  g.strokeStyle = "#000"; g.lineWidth = 3.2; g.lineJoin = "round"; g.lineCap = "round";
+  g.beginPath(); g.moveTo(4, 27); g.lineTo(13, 18); g.lineTo(20, 23); g.lineTo(32, 8); g.stroke();
+  g.beginPath(); g.moveTo(24, 8); g.lineTo(32, 8); g.lineTo(32, 16); g.stroke();
+  return c.toDataURL("image/png");
+}
+function updateTray() {
+  const d = state.desktop;
+  if (!state.tray || !d?.tray) return;
+  const top = topStocks(6);
+  const lead = top.find((s) => s.score !== 0);
+  const menu = top.map((s) => ({
+    label: [ticker(s), fmtScore(s.score), s.change_pct != null ? fmtPct(s.change_pct) : null].filter(Boolean).join("　"),
+    click: () => { d.window.show().catch(() => {}); openStock(s.code); },
+  }));
+  if (menu.length) menu.push({ type: "separator" });
+  menu.push({ label: state.running ? "正在看…" : "現在看一次", enabled: !state.running, click: () => { runNow(); } });
+  menu.push({ label: "打開哨兵", click: () => { d.window.show().catch(() => {}); } });
+  const r = state.status?.last_run;
+  d.tray.set({
+    icon: trayIcon(),
+    title: lead ? `${ticker(lead)} ${fmtScore(lead.score)}`.slice(0, 30) : "",
+    toolTip: (r ? `上次看：${ago(r.at)}` : "還沒看過").slice(0, 100),
+    menu,
+  }).catch((e) => console.error("選單列圖示放不上去", e));
+}
+
+// ---------- 開場：在不在 app 裡、有沒有同意 ----------
+const introState = $("#intro-state"), introActs = $("#intro-acts");
+function offerInstall(d) {
+  const show = (st) => {
+    introActs.replaceChildren();
+    if (st === "opened" || st === "cancelled") st = st === "opened" ? "installed" : "available";
+    const canOpen = st === "installed" && d?.install?.open;
+    if (canOpen || st === "available") {
+      introState.textContent = canOpen ? "這台電腦已經裝好了。" : "在這裡可以把它裝成一個 Mac app。";
+      introActs.append(el("button", { class: "btn primary", type: "button", text: canOpen ? "打開哨兵 app" : "裝成 Mac app",
+        onclick: () => d.install[canOpen ? "open" : "request"]().then(show, (e) => { introState.textContent = "沒有成功：" + String(e?.message || e); }) }));
+    } else if (st === "installed") {
+      introState.textContent = "這台電腦已經裝好了，從你的 app 清單打開「股票哨兵」。";
+    } else {
+      introState.textContent = "這一頁要裝成 Mac app 才有內容：在 Mac 的 Claude app 打開這一頁，從它的選單選「Install as app」，再從你的 app 清單打開。";
+    }
+  };
+  Promise.resolve(d?.install?.state?.()).then(show, () => show("unavailable"));
+}
+async function start(d) {
+  $("#intro")?.remove();
+  render();
+  try { state.tray = (await d.permissions.state("menu-bar")) === "granted"; } catch { state.tray = false; }
+  await loadStatus();
+  setInterval(() => { if (!state.running) loadStatus(); }, 60000);
+}
+function askPermission(d, note) {
+  introState.textContent = note || "第一次用，要你同意兩件事：讓它讀這台 Mac 上哨兵的資料和執行哨兵的程式，以及在選單列放一個圖示。";
+  introActs.replaceChildren(el("button", { class: "btn primary", type: "button", text: "開始",
+    onclick: async () => {
+      try {
+        const got = await d.permissions.request(["full-access", "menu-bar"]);
+        if (got["full-access"] === "granted") { start(d); return; }
+        askPermission(d, got["full-access"] === "denied"
+          ? "沒有拿到同意，讀不到資料。按下面的按鈕打開權限設定，把「完整存取」打開。"
+          : "現在拿不到同意（可能 Claude app 還在登入，或這一頁不能在這裡要這個權限）。等一下再按一次。");
+        if (got["full-access"] === "denied") introActs.append(el("button", { class: "btn", type: "button", text: "打開權限設定",
+          onclick: () => d.permissions.manage().then(() => boot(d), () => {}) }));
+      } catch (e) {
+        introState.textContent = "沒有成功：" + String(e?.message || e);
+      }
+    } }));
+}
+async function boot(d) {
+  let full = "prompt";
+  try { full = await d.permissions.state("full-access"); } catch { /* 當成還沒問 */ }
+  if (full === "granted") start(d); else askPermission(d);
+}
+(async () => {
+  let d = null;
+  try { d = await window.claude?.use?.("desktop"); } catch { d = null; }
+  state.desktop = d || null;
+  if (!d?.fs) { $("#when").textContent = "Artifact 版"; offerInstall(d); return; }
+  $("#when").textContent = "正在讀資料…";
+  d.app?.dock?.setIcon(appIcon()).catch(console.error);
+  d.window?.setOptions({ width: 460, height: 780, minWidth: 360, minHeight: 480 }).catch(console.error);
+  boot(d);
+})();
+</script>
+</body>
+</html>

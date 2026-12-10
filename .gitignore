@@ -1,0 +1,11 @@
+.venv/
+data/
+secrets.env
+__pycache__/
+build/
+.claude/
+.DS_Store
+*.zip
+# 截圖會拍到自己的清單和桌面，只留在這台 Mac；demo.png 是只有範例股票的示範圖
+docs/*.png
+!docs/demo.png

@@ -1,0 +1,54 @@
+{
+  "_說明": "這個檔可以直接改。改完下次執行就生效。",
+  "moomoo": {
+    "_說明": "從 moomoo OpenD 讀持股（只讀，不下單）。讀到的持股會和下面的 watchlist 合起來盯；OpenD 沒開時只盯 watchlist。",
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 11111,
+    "security_firm": "FUTUMY",
+    "markets": [
+      "US",
+      "MY"
+    ]
+  },
+  "watchlist": {
+    "_說明": "一定會盯的清單（沒持有、只想觀察的也放這裡）。格式：代碼: 搜尋新聞用的名字。美股寫 US.代碼，馬股寫 MY.四位數。",
+    "US.KO": "Coca-Cola",
+    "US.JNJ": "Johnson & Johnson"
+  },
+  "short_names": {
+    "_說明": "畫面和通知上顯示的短名。馬股代碼是數字，在這裡寫交易所的短名，格式是 \"MY.四位數\": \"短名\"。沒寫的就顯示代碼。"
+  },
+  "people": {
+    "_說明": "要盯的關鍵人物或機構。一般寫名字就好；自己帶引號的（\"A\" OR \"B\"）會照原樣拿去搜。",
+    "list": [
+      "Jerome Powell",
+      "Donald Trump",
+      "Elon Musk"
+    ]
+  },
+  "news": {
+    "lookback": "1d",
+    "max_items_per_query": 8,
+    "reddit": false
+  },
+  "ai": {
+    "_說明": "engine: claude（用你 Mac 上的 Claude Code，算在你的 Claude 方案額度）或 splash（本機模型，Splash App 要先載入）",
+    "engine": "claude",
+    "claude_model": "haiku",
+    "splash_url": "http://127.0.0.1:8000/v1/chat/completions"
+  },
+  "alert": {
+    "_說明": "什麼時候通知你",
+    "news_impact_at_least": 4,
+    "price_move_pct_at_least": 4
+  },
+  "signals": {
+    "_說明": "新聞以外的三個訊號的門檻。這些數字是程式自己定的，不是研究裡的數字，可以改。",
+    "short_pct_warn": 10,
+    "short_change_warn": 20,
+    "momentum_gap_pp": 10,
+    "market_drawdown_warn": 20,
+    "insider_days": 90
+  }
+}
