@@ -8,6 +8,10 @@
 
 免費、開源。要 Apple 晶片的 Mac（macOS 15 以上）、Python 3，打分用 Claude Code。[下載在這裡](https://github.com/zero5phh-ops/stock-watch/releases/latest)。
 
+覺得好用的話，可以[請我喝杯咖啡 ☕](https://buymeacoffee.com/lonnypang)。
+
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-FFDD00?style=flat&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/lonnypang)
+
 <img src="docs/demo.png" alt="股票哨兵的畫面：一支範例股票的走勢圖、消息分數和其他訊號" width="380">
 
 ## 下載安裝
